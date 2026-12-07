@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CrunchCo warehouse shift board</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #23332f;
+      background: #e9eee9;
+      --ink: #14392e;
+      --line: #cbd9ce;
+      --accent: #28624f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: var(--ink); color: white; }
+    main, .masthead { width: min(100% - 2rem, 73rem); margin-inline: auto; }
+    .masthead { padding-block: 1.8rem; }
+    .masthead p, h1, h2, h3 { margin: 0; }
+    .masthead p { margin-block-start: .35rem; color: #cfdfd4; }
+    h1 { font-size: clamp(1.7rem, 5vw, 2.7rem); letter-spacing: -.035em; }
+    h2 { font-size: 1.2rem; }
+    main { padding-block: 1.5rem 3rem; }
+    .metrics, .columns { display: grid; gap: 1rem; margin-block-end: 1rem; }
+    .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+    .columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); }
+    .card { min-width: 0; padding: 1.1rem; background: #fff; border: 1px solid var(--line); border-radius: .75rem; }
+    .metric { margin: .25rem 0; font-size: 2rem; line-height: 1.2; font-weight: 720; font-variant-numeric: tabular-nums; }
+    .muted, caption { color: #48635a; }
+    .muted { margin: 0; font-size: .9rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; margin-top: .5rem; border-collapse: collapse; text-align: left; }
+    th, td { padding: .6rem .4rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    thead th { font-size: .85rem; white-space: nowrap; }
+    progress { width: 5rem; height: .55rem; margin-right: .4rem; accent-color: var(--accent); vertical-align: middle; }
+    button {
+      padding: .35rem .65rem;
+      min-height: 2.25rem;
+      font: inherit;
+      color: white;
+      background: var(--accent);
+      border: 0;
+      border-radius: .3rem;
+      cursor: pointer;
+    }
+    :focus-visible { outline: 3px solid #944713; outline-offset: 3px; }
+    .notice { margin-block: .75rem; padding: .7rem; border-radius: .3rem; background: #e1efe4; overflow-wrap: anywhere; }
+    .warning { color: #6a300e; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="masthead">
+      <h1>CrunchCo warehouse shift board</h1>
+      <p id="snapshot">Loading the warehouse snapshot…</p>
+    </div>
+  </header>
+  <main>
+    <p id="failure" role="alert" hidden></p>
+    <div id="board" hidden>
+      <div class="metrics">
+        <section class="card">
+          <h2>Overdue purchase orders</h2>
+          <p class="metric" id="overdue"></p>
+          <p class="muted" id="due"></p>
+        </section>
+        <section class="card">
+          <h2>Lots on hold</h2>
+          <p class="metric" id="held"></p>
+          <p class="muted">Expired or 21 days or less of shelf life remaining</p>
+        </section>
+        <section class="card">
+          <h2>Outdoor humidity forecast</h2>
+          <p class="metric" id="humidity"></p>
+          <p class="muted" id="weather"></p>
+        </section>
+      </div>
+      <div class="columns">
+        <section class="card" aria-labelledby="suppliers-label">
+          <h2 id="suppliers-label">Supplier performance</h2>
+          <p class="muted">An order is on time when every active line arrives by its requested date.</p>
+          <div class="table-wrap">
+            <table aria-labelledby="suppliers-label">
+              <thead><tr><th>Supplier</th><th>On time</th><th>Overdue</th></tr></thead>
+              <tbody id="suppliers"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="inventory-label">
+          <h2 id="inventory-label">Inventory lot selection</h2>
+          <p class="muted">Check the eligible lot with the earliest expiry before picking.</p>
+          <p class="notice" role="status" id="selected-lot" hidden></p>
+          <div class="table-wrap">
+            <table aria-labelledby="inventory-label">
+              <thead><tr><th>Item</th><th>Hold</th><th>Eligible</th><th>Pick</th></tr></thead>
+              <tbody id="inventory"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script>
+    const root = location.pathname.replace(/\/$/, '');
+    const byId = (id) => document.getElementById(id);
+    const number = new Intl.NumberFormat('en-US');
+    let activeLotRequest;
+
+    async function read(path, options) {
+      const response = await fetch(root + path, options);
+      if (!response.ok) throw new Error('IRIS returned HTTP ' + response.status);
+      return response.json();
+    }
+
+    function cell(row, value) {
+      const target = row.insertCell();
+      target.textContent = value;
+      return target;
+    }
+
+    async function showLot(item, warehouse, asOf) {
+      activeLotRequest?.abort();
+      const request = new AbortController();
+      activeLotRequest = request;
+      const display = byId('selected-lot');
+      display.hidden = false;
+      display.textContent = 'Checking ' + item.name + '…';
+      try {
+        const query = new URLSearchParams({ location: warehouse, asOf });
+        const result = await read('/items/' + encodeURIComponent(item.id) + '/next-lot?' + query, {
+          signal: request.signal,
+        });
+        const lot = result.lot;
+        display.textContent = lot
+          ? item.name + ' · ' + (lot.lotNumber || lot.id) + ' · ' + number.format(lot.availableQuantity) +
+            ' ' + lot.unit + ' available · expires ' + lot.expiresAt.slice(0, 10)
+          : item.name + ' has no eligible lot at this warehouse.';
+      } catch (error) {
+        if (error.name !== 'AbortError') display.textContent = 'Lot lookup failed. ' + error.message;
+      }
+    }
+
+    function render(report) {
+      byId('snapshot').textContent = 'Harrisburg distribution center · Inventory and order snapshot ' + report.asOf;
+      const due = report.suppliers.reduce((total, supplier) => total + supplier.due, 0);
+      const overdue = report.suppliers.reduce((total, supplier) => total + supplier.overdue, 0);
+      const held = report.items.reduce((total, item) => total + item.held, 0);
+      byId('overdue').textContent = number.format(overdue);
+      byId('due').textContent = 'Across ' + number.format(due) + ' assessed purchase orders';
+      byId('held').textContent = number.format(held);
+
+      const forecast = report.weather;
+      const weather = byId('weather');
+      byId('humidity').textContent = forecast ? forecast.peakRelativeHumidity + '% peak' : 'Unavailable';
+      weather.textContent = forecast
+        ? 'NWS · Checked ' + new Date(forecast.checkedAt).toLocaleString()
+        : 'Import a forecast to see the next 24 hours.';
+      if (forecast?.warning) {
+        weather.classList.add('warning');
+        weather.textContent = 'Humidity warning at or above ' + forecast.warning.threshold +
+          '% · Check indoor humidity and door seals. ' + weather.textContent;
+      }
+
+      for (const supplier of report.suppliers) {
+        const row = byId('suppliers').insertRow();
+        cell(row, supplier.name || supplier.id);
+        const rate = Math.round(supplier.onTime / supplier.due * 100);
+        const rateCell = cell(row, '');
+        const bar = document.createElement('progress');
+        bar.max = 100;
+        bar.value = rate;
+        bar.setAttribute('aria-label', 'On-time delivery for ' + (supplier.name || supplier.id));
+        rateCell.append(bar, rate + '%');
+        cell(row, String(supplier.overdue));
+      }
+
+      for (const item of report.items) {
+        const row = byId('inventory').insertRow();
+        cell(row, item.name || item.id);
+        cell(row, String(item.held));
+        cell(row, String(item.eligible));
+        const button = document.createElement('button');
+        button.textContent = 'Find lot';
+        button.setAttribute('aria-label', 'Find lot for ' + (item.name || item.id));
+        button.addEventListener('click', () => showLot(item, report.warehouse, report.asOf));
+        cell(row, '').append(button);
+      }
+      byId('board').hidden = false;
+    }
+
+    read('/overview').then(render).catch((error) => {
+      byId('snapshot').textContent = 'Warehouse data unavailable';
+      byId('failure').hidden = false;
+      byId('failure').textContent = 'Could not load the warehouse board. ' + error.message;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "HolidayRushOutdoorHumidity",
+  "label": "Outdoor humidity forecast peak",
+  "description": "Maximum NWS outdoor relative humidity over the next 24 hours, in percent.",
+  "type": "DeepSee",
+  "baseObject": "Location",
+  "status": "Active",
+  "issueKpi": false,
+  "watchingThreshold": 80,
+  "warningThreshold": 85,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HolidayRushHumidity",
+    "kpiMeasure": "PeakHumidity",
+    "valueType": "raw",
+    "kpiConditions": [],
+    "kpiDimensions": [
+      {"name": "Warehouse", "cubeDimension": "[WarehouseD].[H1].[Warehouse]"}
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "HolidayRushSupplierOnTime",
+  "label": "Purchase orders delivered on time",
+  "description": "Percentage of assessed purchase orders whose active lines were fully received by the requested date.",
+  "type": "DeepSee",
+  "baseObject": "PurchaseOrder",
+  "status": "Active",
+  "issueKpi": false,
+  "deepseeKpiSpec": {
+    "namespace": "SC",
+    "cube": "HolidayRushSuppliers",
+    "kpiMeasure": "DueOrders",
+    "valueType": "percentage",
+    "kpiConditions": ["[OnTimeD].[H1].[OnTime].&[1]"],
+    "baseConditions": [],
+    "kpiDimensions": [
+      {"name": "Supplier", "cubeDimension": "[SupplierD].[H1].[Supplier]"}
+    ]
+  }
+}

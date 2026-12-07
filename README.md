@@ -2,6 +2,8 @@
 
 **TL;DR:** Start the InterSystems Supply Chain Orchestrator Community Edition, run the installer with the official CrunchCo dataset, and open `/holiday-rush/`. The board identifies overdue purchase orders, finds the oldest eligible lot to pick, and flags outdoor humidity that warrants a warehouse check.
 
+![The warehouse shift board showing supplier performance and the result of a lot lookup](crunchco-shift-board.png)
+
 ## Install
 
 The project targets SCO Community Edition `2026.1-1.7.3` in the `SC` namespace. The host needs Bash, Docker, Python 3.10 or later, and curl.
